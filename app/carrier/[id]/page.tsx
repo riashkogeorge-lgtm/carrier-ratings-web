@@ -1,12 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation"; // ⬅ NEW
+import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
-import Header from "../../components/Header";
-
-
-
 
 type Rating = {
   carrier_id: string;
@@ -23,7 +19,7 @@ type Carrier = {
 };
 
 export default function Home() {
-  const router = useRouter(); // ⬅ NEW
+  const router = useRouter();
 
   const [carriers, setCarriers] = useState<Carrier[]>([]);
   const [selectedCarrierId, setSelectedCarrierId] = useState<string>("");
@@ -36,13 +32,18 @@ export default function Home() {
   const [user, setUser] = useState<any>(null);
   const [authEmail, setAuthEmail] = useState("");
 
-  // Search + sort
+  // Search + sort for LOCAL carriers
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState<"rating" | "count" | "name">("rating");
 
   // Add carrier form
   const [newName, setNewName] = useState("");
   const [newMc, setNewMc] = useState("");
+
+  // 🚛 FMCSA API state
+  const [fmcsaLoading, setFmcsaLoading] = useState(false);
+  const [fmcsaError, setFmcsaError] = useState<string | null>(null);
+  const [fmcsaResult, setFmcsaResult] = useState<any | null>(null);
 
   const loadUser = async () => {
     const { data } = await supabase.auth.getUser();
@@ -94,7 +95,7 @@ export default function Home() {
     loadData();
   }, []);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: any) => {
     e.preventDefault();
     setMsg(null);
 
@@ -124,7 +125,7 @@ export default function Home() {
     setMsg("Logged out.");
   };
 
-  const submitRating = async (e: React.FormEvent) => {
+  const submitRating = async (e: any) => {
     e.preventDefault();
     setMsg(null);
 
@@ -140,7 +141,6 @@ export default function Home() {
 
     setLoading(true);
 
-    // Check if user already rated this carrier
     const { data: existing, error: existingErr } = await supabase
       .from("ratings")
       .select("*")
@@ -186,7 +186,7 @@ export default function Home() {
     }
   };
 
-  const addCarrier = async (e: React.FormEvent) => {
+  const addCarrier = async (e: any) => {
     e.preventDefault();
     setMsg(null);
 
@@ -216,7 +216,6 @@ export default function Home() {
     }
   };
 
-  // Average as number for sorting
   const avgNumber = (carrier: Carrier): number | null => {
     if (!carrier.ratings || carrier.ratings.length === 0) return null;
     const total = carrier.ratings.reduce((a, b) => a + b.score, 0);
@@ -229,7 +228,6 @@ export default function Home() {
     return val.toFixed(1);
   };
 
-  // Filter & sort carriers
   const visibleCarriers = [...carriers]
     .filter((c) => {
       const term = searchTerm.toLowerCase().trim();
@@ -251,6 +249,44 @@ export default function Home() {
       }
       return a.name.localeCompare(b.name);
     });
+
+  // 🚛 DIRECT FMCSA CALL USING YOUR ENDPOINT
+  const handleFmcsaSearch = async () => {
+    const term = searchTerm.trim();
+
+    // You can require a term if you want:
+    // if (!term) return;
+
+    setFmcsaLoading(true);
+    setFmcsaError(null);
+    setFmcsaResult(null);
+
+    try {
+      const url = new URL(
+        "https://data.transportation.gov/api/v3/views/kjg3-diqy/query.json"
+      );
+
+      // For now: just limit and use 'q' for a generic search term.
+      url.searchParams.set("limit", "10");
+      if (term) {
+        url.searchParams.set("q", term);
+      }
+
+      const res = await fetch(url.toString());
+      if (!res.ok) {
+        throw new Error(`FMCSA API error: ${res.status}`);
+      }
+
+      const data = await res.json();
+      console.log("FMCSA data:", data);
+      setFmcsaResult(data);
+    } catch (err: any) {
+      console.error(err);
+      setFmcsaError(err.message || "FMCSA lookup failed");
+    } finally {
+      setFmcsaLoading(false);
+    }
+  };
 
   return (
     <main style={{ maxWidth: 720, margin: "40px auto", padding: 16 }}>
@@ -311,12 +347,12 @@ export default function Home() {
         </div>
       </header>
 
-      {/* TOOLBAR */}
+      {/* TOOLBAR + FMCSA BUTTON */}
       <section
         style={{
           display: "flex",
           gap: 8,
-          marginBottom: 16,
+          marginBottom: 8,
           flexWrap: "wrap",
         }}
       >
@@ -348,6 +384,48 @@ export default function Home() {
           <option value="count">Most Ratings</option>
           <option value="name">Name A–Z</option>
         </select>
+      </section>
+
+      {/* 🚛 FMCSA SEARCH BUTTON */}
+      <section style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          onClick={handleFmcsaSearch}
+          style={{
+            padding: "6px 12px",
+            borderRadius: 4,
+            border: "1px solid #ccc",
+            cursor: "pointer",
+            fontSize: 14,
+          }}
+        >
+          Search FMCSA {searchTerm ? `for "${searchTerm}"` : "(no term set)"}
+        </button>
+
+        {fmcsaLoading && <p style={{ marginTop: 8 }}>Calling FMCSA…</p>}
+
+        {fmcsaError && (
+          <p style={{ marginTop: 8, color: "red" }}>
+            FMCSA error: {fmcsaError}
+          </p>
+        )}
+
+        {fmcsaResult && (
+          <pre
+            style={{
+              marginTop: 8,
+              padding: 8,
+              background: "#111",
+              color: "#fff",
+              fontSize: 12,
+              maxHeight: 300,
+              overflow: "auto",
+              borderRadius: 4,
+            }}
+          >
+            {JSON.stringify(fmcsaResult, null, 2)}
+          </pre>
+        )}
       </section>
 
       {msg && <p style={{ marginBottom: 16 }}>{msg}</p>}
@@ -516,7 +594,7 @@ export default function Home() {
                 marginBottom: 8,
                 cursor: "pointer",
               }}
-              onClick={() => router.push(`/carrier/${c.id}`)} // ⬅ NEW
+              onClick={() => router.push(`/carrier/${c.id}`)}
             >
               <div
                 style={{
